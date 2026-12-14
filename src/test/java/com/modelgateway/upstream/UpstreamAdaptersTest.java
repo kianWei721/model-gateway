@@ -56,6 +56,27 @@ class UpstreamAdaptersTest {
     }
 
     @Test
+    void malformedUsageFieldsShouldNotBeCoercedToZero() {
+        for (String payload : new String[] {
+                "{}",
+                "{\"prompt_tokens\":1}",
+                "{\"prompt_tokens\":-1,\"completion_tokens\":2}",
+                "{\"prompt_tokens\":\"1\",\"completion_tokens\":2}",
+                "{\"prompt_tokens\":2147483648,\"completion_tokens\":2}",
+                "{\"prompt_tokens\":1,\"completion_tokens\":2,\"prompt_cache_hit_tokens\":3}"
+        }) {
+            assertEquals(Kind.MALFORMED_RESPONSE,
+                    assertThrows(UpstreamFailure.class, () -> OpenAiCompatibleAdapter.usage(json(payload))).kind());
+        }
+        assertEquals(Kind.MALFORMED_RESPONSE,
+                assertThrows(UpstreamFailure.class, () -> AnthropicAdapter.usage(json("{\"input_tokens\":1}"))).kind());
+        assertEquals(Kind.MALFORMED_RESPONSE,
+                assertThrows(UpstreamFailure.class, () -> AnthropicAdapter.usage(json("{\"input_tokens\":1,\"output_tokens\":-1}"))).kind());
+        assertEquals(new TokenUsage(0, 0, 0, 0, 0),
+                OpenAiCompatibleAdapter.usage(json("{\"prompt_tokens\":0,\"completion_tokens\":0}")));
+    }
+
+    @Test
     void openAiPrepareShouldPinTheUpstreamModelAndDropStreaming() {
         PreparedCall call =
                 openAi.prepare(
@@ -194,7 +215,7 @@ class UpstreamAdaptersTest {
         assertKind(call, 429, Kind.RATE_LIMITED);
         assertKind(call, 529, Kind.SERVER_ERROR);
         UpstreamFailure badRequest = assertKind(call, 400, Kind.BAD_REQUEST);
-        assertEquals("fake error 400", badRequest.getMessage(), "vendor message is passed through");
+        assertEquals("Upstream returned HTTP 400", badRequest.getMessage(), "vendor body is not exposed");
     }
 
     @Test
