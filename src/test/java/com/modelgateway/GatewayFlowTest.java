@@ -118,6 +118,22 @@ class GatewayFlowTest {
     }
 
     @Test
+    void malformedUsageShouldStopFailoverAndBookAnEstimate() {
+        FAKE.on(DASHSCOPE, request -> openAiOk("qwen-plus", "{\"prompt_tokens\":-1,\"completion_tokens\":5}"));
+        FAKE.on(DEEPSEEK, request -> openAiOk("deepseek-chat", usage(1, 1)));
+
+        HttpResponse<String> response = post(key("finance", false), HELLO);
+
+        assertEquals(502, response.statusCode());
+        assertEquals("UPSTREAM_OUTCOME_UNKNOWN", body(response).path("error").path("code").asString());
+        assertTrue(FAKE.requestsTo(DEEPSEEK).isEmpty());
+        Map<String, Object> attempt = ledger.attempts(header(response, "X-Gateway-Request-Id")).getFirst();
+        assertEquals("UNKNOWN", attempt.get("outcome"));
+        assertEquals(Boolean.TRUE, attempt.get("cost_estimated"));
+        assertTrue(((BigDecimal) attempt.get("cost")).signum() > 0);
+    }
+
+    @Test
     void rejectedKeyShouldCoolDownAndTheNextKeyShouldServe() {
         providerKeys.add("dashscope", "sk-dash-2");
         AtomicInteger calls = new AtomicInteger();
@@ -265,13 +281,14 @@ class GatewayFlowTest {
 
     @Test
     void badRequestShouldNotFailOver() {
-        FAKE.on(DASHSCOPE, request -> Reply.json(400, "{\"error\":{\"message\":\"messages too long\"}}"));
+        FAKE.on(DASHSCOPE, request -> Reply.json(400, "{\"error\":{\"message\":\"messages too long; synthetic-secret-marker\"}}"));
         FAKE.on(DEEPSEEK, request -> openAiOk("deepseek-chat", usage(1, 1)));
 
         HttpResponse<String> response = post(key("finance", false), HELLO);
 
         assertEquals(400, response.statusCode());
-        assertEquals("messages too long", body(response).path("error").path("message").asString());
+        assertEquals("Upstream returned HTTP 400", body(response).path("error").path("message").asString());
+        assertFalse(response.body().contains("synthetic-secret-marker"));
         assertTrue(FAKE.requestsTo(DEEPSEEK).isEmpty());
     }
 
