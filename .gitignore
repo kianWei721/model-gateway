@@ -3,3 +3,26 @@ target/
 *.iml
 .env
 .env.local
+
+# Local environment and secret material
+.env.*
+!.env.example
+!.env.sample
+application-local.yml
+application-local.yaml
+application-local.properties
+application-prod-local.yml
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.log
+logs/
+*.mv.db
+*.trace.db
+*.sqlite
+*.sqlite3
+*.db
+secrets.local/
