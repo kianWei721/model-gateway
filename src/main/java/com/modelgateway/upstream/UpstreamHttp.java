@@ -30,8 +30,6 @@ import tools.jackson.databind.node.ObjectNode;
  */
 public final class UpstreamHttp {
 
-    private static final int MAX_ERROR_DETAIL = 300;
-
     private final JsonMapper jsonMapper;
     private final Map<String, HttpClient> clients = new ConcurrentHashMap<>();
 
@@ -53,7 +51,7 @@ public final class UpstreamHttp {
         int status = response.statusCode();
         if (status < 200 || status >= 300) {
             throw new UpstreamFailure(
-                    UpstreamFailure.classifyStatus(status), status, errorDetail(response.body()));
+                    UpstreamFailure.classifyStatus(status), status, "Upstream returned HTTP " + status);
         }
         try {
             JsonNode parsed = jsonMapper.readTree(response.body());
@@ -109,17 +107,5 @@ public final class UpstreamHttp {
         return false;
     }
 
-    /** Upstream error text for the caller and the ledger: the vendor's message, truncated. */
-    private String errorDetail(String body) {
-        String detail = body == null ? "" : body;
-        try {
-            JsonNode error = jsonMapper.readTree(detail).path("error");
-            if (error.path("message").isString()) {
-                detail = error.path("message").asString();
-            }
-        } catch (RuntimeException ignored) {
-            // not JSON; keep the raw text
-        }
-        return detail.length() > MAX_ERROR_DETAIL ? detail.substring(0, MAX_ERROR_DETAIL) : detail;
-    }
+    // Do not propagate vendor error bodies: they can contain credentials or request data.
 }

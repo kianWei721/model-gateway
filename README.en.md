@@ -58,6 +58,8 @@ The existing README documents 59 tests using mock upstreams and H2 in MySQL mode
 
 ## Known limitations
 
+Billing dates are assigned when each attempt reserves its budget, even when completion crosses midnight. Vendor HTTP error bodies are not forwarded; malformed required usage counts are handled as unknown outcomes. Reservation costs remain estimates, not strict upper bounds.
+
 - Single-JVM budget, rate limit and circuit-breaker state; not a multi-instance production gateway.
 - Real MySQL and overseas proxy paths remain unverified; live-provider testing is limited.
 - Streaming is not supported; the Anthropic adapter is limited to text conversations.

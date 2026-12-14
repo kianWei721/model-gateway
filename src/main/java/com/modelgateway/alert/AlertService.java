@@ -9,6 +9,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -42,11 +43,17 @@ public final class AlertService {
             String message,
             Map<String, String> attributes) {
         Instant now = clock.instant();
-        Instant previous = lastRaised.get(dedupKey);
-        if (previous != null && previous.plus(window).isAfter(now)) {
+        AtomicBoolean accepted = new AtomicBoolean();
+        lastRaised.compute(dedupKey, (key, previous) -> {
+            if (previous != null && previous.plus(window).isAfter(now)) {
+                return previous;
+            }
+            accepted.set(true);
+            return now;
+        });
+        if (!accepted.get()) {
             return;
         }
-        lastRaised.put(dedupKey, now);
         Alert alert = new Alert(now, severity, type, message, attributes);
         synchronized (recent) {
             recent.addFirst(alert);

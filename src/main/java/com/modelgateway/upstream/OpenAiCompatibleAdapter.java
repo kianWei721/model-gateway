@@ -60,7 +60,8 @@ public final class OpenAiCompatibleAdapter implements UpstreamAdapter {
                         Map.of("Authorization", "Bearer " + apiKey),
                         call.body(),
                         timeout);
-        if (!response.path("choices").isArray() || !response.path("usage").isObject()) {
+        if (!response.path("choices").isArray() || response.path("choices").isEmpty()
+                || !response.path("usage").isObject()) {
             throw new UpstreamFailure(Kind.MALFORMED_RESPONSE, 200, "response lacks choices or usage");
         }
         return new UpstreamResult(
@@ -76,17 +77,16 @@ public final class OpenAiCompatibleAdapter implements UpstreamAdapter {
      * {@code prompt_tokens}, so they are subtracted from the uncached input.
      */
     static TokenUsage usage(JsonNode usage) {
-        int prompt = usage.path("prompt_tokens").asInt(0);
+        int prompt = UsageFields.required(usage, "prompt_tokens");
+        int completion = UsageFields.required(usage, "completion_tokens");
         int cached =
                 usage.has("prompt_cache_hit_tokens")
-                        ? usage.path("prompt_cache_hit_tokens").asInt(0)
-                        : usage.path("prompt_tokens_details").path("cached_tokens").asInt(0);
-        cached = Math.min(cached, prompt);
-        return new TokenUsage(
-                prompt - cached,
-                cached,
-                0,
-                usage.path("completion_tokens").asInt(0),
-                usage.path("completion_tokens_details").path("reasoning_tokens").asInt(0));
+                        ? UsageFields.optional(usage, "prompt_cache_hit_tokens")
+                        : UsageFields.optional(usage.path("prompt_tokens_details"), "cached_tokens");
+        int reasoning = UsageFields.optional(usage.path("completion_tokens_details"), "reasoning_tokens");
+        if (cached > prompt || reasoning > completion) {
+            throw UsageFields.malformed("usage breakdown exceeds total");
+        }
+        return new TokenUsage(prompt - cached, cached, 0, completion, reasoning);
     }
 }
