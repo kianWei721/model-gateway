@@ -356,6 +356,17 @@ class GatewayFlowTest {
     }
 
     @Test
+    void unresolvedAttemptsAreRestrictedToAdminAndValidatePagination() {
+        assertEquals(401, admin("GET", "/admin/unresolved-attempts", null, "wrong-token").statusCode());
+        HttpResponse<String> allowed = admin("GET", "/admin/unresolved-attempts?afterId=0&limit=10",
+                null, "test-admin-token");
+        assertEquals(200, allowed.statusCode());
+        assertTrue(body(allowed).isArray());
+        assertEquals(400, admin("GET", "/admin/unresolved-attempts?limit=201",
+                null, "test-admin-token").statusCode());
+    }
+
+    @Test
     void adminApiShouldManageKeysAndReconcileAgainstTheVendorBill() {
         assertEquals(401, admin("POST", "/admin/client-keys", "{}", "wrong-token").statusCode());
 
