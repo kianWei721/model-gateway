@@ -272,7 +272,7 @@ public final class GatewayService {
                             Map.of("expected", model.model(), "served", String.valueOf(result.servedModel())));
                 }
                 BigDecimal cost = CostCalculator.cost(model.pricing(), result.usage());
-                record(exchange, route, model, attemptNo, leased, Outcome.SUCCESS, null, 200, result.servedModel(),
+                record(exchange, route, model, attemptNo, leased, reservation, Outcome.SUCCESS, null, 200, result.servedModel(),
                         check.name(), result.usage(), cost, false, elapsed);
                 budgets.settle(reservation, cost);
                 exchange.trail.add(model.id() + ":OK");
@@ -291,7 +291,7 @@ public final class GatewayService {
                     // The vendor may have billed this call: book the ceiling and stop. Retrying
                     // elsewhere could pay twice for one answer.
                     TokenUsage estimated = new TokenUsage(estimatedPrompt, 0, 0, call.maxOutputTokens(), 0);
-                    record(exchange, route, model, attemptNo, leased, Outcome.UNKNOWN, failure.kind().name(),
+                    record(exchange, route, model, attemptNo, leased, reservation, Outcome.UNKNOWN, failure.kind().name(),
                             failure.httpStatus(), null, null, estimated, ceiling, true, elapsed);
                     budgets.settle(reservation, ceiling);
                     alerts.raise("unknown:" + model.id(), Severity.WARNING, "UPSTREAM_OUTCOME_UNKNOWN",
@@ -304,7 +304,7 @@ public final class GatewayService {
                             exchange.headers(route, null, null));
                 }
 
-                record(exchange, route, model, attemptNo, leased, Outcome.FAILED, failure.kind().name(),
+                record(exchange, route, model, attemptNo, leased, reservation, Outcome.FAILED, failure.kind().name(),
                         failure.httpStatus(), null, null, TokenUsage.NONE, BigDecimal.ZERO, false, elapsed);
                 budgets.settle(reservation, BigDecimal.ZERO);
 
@@ -341,6 +341,7 @@ public final class GatewayService {
             UpstreamModel model,
             int attemptNo,
             LeasedKey key,
+            Reservation reservation,
             Outcome outcome,
             String failureKind,
             Integer httpStatus,
@@ -374,7 +375,7 @@ public final class GatewayService {
                         model.pricing().currency(),
                         exchange.requestHash,
                         TimeUnit.NANOSECONDS.toMillis(elapsedNanos),
-                        budgets.today(),
+                        reservation.date(),
                         clock.instant()));
     }
 
