@@ -28,6 +28,7 @@ import com.modelgateway.upstream.UpstreamFailure.Kind;
 import com.modelgateway.upstream.UpstreamResult;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.math.BigDecimal;
+import org.springframework.dao.DataAccessException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -258,7 +259,28 @@ public final class GatewayService {
             }
 
             int attemptNo = ++exchange.attempts;
+            TokenUsage estimate = new TokenUsage(estimatedPrompt, 0, 0, call.maxOutputTokens(), 0);
+            try {
+                ledger.insert(attemptRecord(exchange, route, model, attemptNo, leased, reservation,
+                        Outcome.PENDING, null, null, null, null, estimate, ceiling, true, 0));
+            } catch (DataAccessException failure) {
+                breaker.releasePermission();
+                // The insert may have committed despite the exception. Retain the reservation;
+                // never send an upstream request without a confirmed durable intent.
+                throw new GatewayException(503, "LEDGER_UNAVAILABLE",
+                        "Could not confirm durable call intent; no upstream call was sent",
+                        exchange.headers(route, null, null));
+            }
             long started = System.nanoTime();
+            remaining = Duration.between(clock.instant(), deadlineAt);
+            if (remaining.compareTo(MIN_ATTEMPT_TIME) < 0) {
+                breaker.releasePermission();
+                record(exchange, route, model, attemptNo, leased, reservation, Outcome.FAILED,
+                        "DEADLINE_EXCEEDED", null, null, null, TokenUsage.NONE, BigDecimal.ZERO, false, 0);
+                budgets.settle(reservation, BigDecimal.ZERO);
+                throw new GatewayException(504, "DEADLINE_EXCEEDED", "Gateway deadline reached before upstream dispatch",
+                        exchange.headers(route, null, null));
+            }
             Duration timeout = remaining.compareTo(attemptTimeout) < 0 ? remaining : attemptTimeout;
             try {
                 UpstreamResult result = adapters.get(model.provider().protocol()).execute(call, leased.secret(), timeout);
@@ -351,8 +373,24 @@ public final class GatewayService {
             BigDecimal cost,
             boolean estimated,
             long elapsedNanos) {
-        ledger.insert(
-                new AttemptRecord(
+        try {
+            ledger.completeAttempt(attemptRecord(exchange, route, model, attemptNo, key, reservation,
+                    outcome, failureKind, httpStatus, servedModel, modelCheck, usage, cost, estimated, elapsedNanos));
+        } catch (DataAccessException | IllegalStateException failure) {
+            // The durable PENDING row (or terminal row if commit acknowledgement was lost)
+            // survives restart. Do not release the reservation or try another provider.
+            throw new GatewayException(503, "BILLING_OUTCOME_UNKNOWN",
+                    "Could not confirm durable settlement; do not automatically retry",
+                    exchange.headers(route, null, null));
+        }
+    }
+
+    private AttemptRecord attemptRecord(
+            Exchange exchange, String route, UpstreamModel model, int attemptNo, LeasedKey key,
+            Reservation reservation, Outcome outcome, String failureKind, Integer httpStatus,
+            String servedModel, String modelCheck, TokenUsage usage, BigDecimal cost,
+            boolean estimated, long elapsedNanos) {
+        return new AttemptRecord(
                         exchange.requestId,
                         exchange.correlationId,
                         attemptNo,
@@ -376,7 +414,7 @@ public final class GatewayService {
                         exchange.requestHash,
                         TimeUnit.NANOSECONDS.toMillis(elapsedNanos),
                         reservation.date(),
-                        clock.instant()));
+                        clock.instant());
     }
 
     private static String sha256(byte[] bytes) {
