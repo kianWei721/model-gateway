@@ -7,7 +7,7 @@
 
 [English overview](README.en.md) | 中文
 
-> **Project maturity:** engineering demo; single-instance deployment. Streaming, real MySQL validation and most live-provider integrations are not yet verified. See the known limitations below.
+> **Project maturity:** engineering demo; single-instance deployment. Streaming, full MySQL end-to-end validation and most live-provider integrations remain unverified. See the known limitations below.
 
 统一大模型调用网关。所有业务方只走一个 OpenAI 兼容入口；网关负责把请求路由到境内外多家模型，处理失败切换，计量用量和成本，控制预算，托管厂商密钥，并核对实际调用的是不是付了钱的那个模型。
 
@@ -173,7 +173,7 @@ curl localhost:8090/v1/chat/completions -H "Authorization: Bearer gk-..." -H "Co
 JAVA_HOME=<jdk-25> mvn test
 ```
 
-共 59 个测试。上游都是 JDK `HttpServer` 写的假服务，可以按需返回指定的状态码、延迟和用量；数据库用 H2 的 MySQL 模式，执行的是生产环境同一套 Flyway 脚本。端到端测试 `GatewayFlowTest` 走真实 HTTP，覆盖以下场景：
+原有 59 个测试已扩展；具体结果以 CI 报告为准。上游都是 JDK `HttpServer` 写的假服务，可以按需返回指定的状态码、延迟和用量；数据库用 H2 的 MySQL 模式，执行的是生产环境同一套 Flyway 脚本。端到端测试 `GatewayFlowTest` 走真实 HTTP，覆盖以下场景：
 
 - 503 后切换到下一家，两次尝试都写了流水，费用按缓存和非缓存分开计算
 - 读超时不重试，按估算入账
@@ -196,7 +196,7 @@ JAVA_HOME=<jdk-25> mvn test
 
 ## 已知限制（没做或没验证的）
 
-- **没有接过真实的 MySQL。** 只在 H2 上跑过 Flyway 脚本；本机没有 MySQL。
+- **MySQL 验证范围有限。** 新增 MySQL 8.4 容器化账本集成测试，覆盖迁移、精度、唯一约束、条件更新、事务回滚和恢复；实际通过情况以 CI 为准。完整真实 MySQL 端到端及厂商联调尚未验证。
 - **真实厂商只跑过一次百炼冒烟**，见 [docs/smoke-test-2026-10-22.md](docs/smoke-test-2026-10-22.md)：qwen3.8-flash 调用成功，qwen-plus 的 403 正确触发了降级和告警。其他厂商没有调用过。
 - **跨境代理没有实测。** 凭经验需要注意两点：JDK HttpClient 只支持 HTTP CONNECT 代理，不支持 SOCKS；HTTPS 隧道上的 Basic 代理认证默认是关闭的（`jdk.http.auth.tunneling.disabledSchemes`）。
 - **不支持流式输出。** 请求里带 `stream=true` 会直接返回 400。
@@ -214,3 +214,14 @@ JAVA_HOME=<jdk-25> mvn test
 - 仅当确认所有旧网关进程已经停止、没有其他实例访问此账本时，可在新进程启动时设置环境变量 `GATEWAY_RECOVER_PENDING_ON_STARTUP=true`。该选项将遗留 PENDING 条件更新为 UNKNOWN / RESTART_RECOVERY，保留预估费用和原始日期；不会发起上游调用，也不会清零费用。恢复完成后关闭该选项。禁止在滚动发布或多实例运行时使用。
 - 同一个进程内，对同一 Reservation 重复结算相同金额是无操作；不同金额或跨服务实例结算将被拒绝。数据库终态仍由唯一约束和条件更新保护。
 - UNKNOWN 不等于已扣费。厂商明细不足时不能自动核销；当前不提供在线人工改账接口。遇到数据库确认丢失或失败的结算，单实例停止后重新启动可依据持久化账本重建预算，不能保证找回未持久化的实际厂商费用。
+
+
+### 真实 MySQL 集成测试
+
+默认 `mvn test` 继续执行 H2 快速回归；新增的真实数据库测试默认跳过，独立 CI 作业显式启用。安装并启动 Docker、使用 JDK 25 后执行：
+
+```powershell
+mvn -B -ntp clean test "-Dgateway.mysql.it=true" "-Dtest=MySqlLedgerTest"
+```
+
+Testcontainers 启动独立的 MySQL 8.4 容器，自动分配端口，并使用临时测试数据库。验证 V1/V2 到 V3 升级、既有账本保留、DECIMAL 精度、并发条件更新、事务回滚以及预算恢复。测试完成后停止容器；不读取生产数据库配置或真实厂商密钥。CI 中 Docker 或 MySQL 启动失败视为测试失败。
