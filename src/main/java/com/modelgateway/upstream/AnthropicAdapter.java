@@ -157,12 +157,14 @@ public final class AnthropicAdapter implements UpstreamAdapter {
 
     /** Anthropic's input_tokens already excludes cache reads and cache writes. */
     static TokenUsage usage(JsonNode usage) {
-        return new TokenUsage(
-                usage.path("input_tokens").asInt(0),
-                usage.path("cache_read_input_tokens").asInt(0),
-                usage.path("cache_creation_input_tokens").asInt(0),
-                usage.path("output_tokens").asInt(0),
-                0);
+        int input = UsageFields.required(usage, "input_tokens");
+        int cached = UsageFields.optional(usage, "cache_read_input_tokens");
+        int written = UsageFields.optional(usage, "cache_creation_input_tokens");
+        int output = UsageFields.required(usage, "output_tokens");
+        if ((long) input + cached + written + output > Integer.MAX_VALUE) {
+            throw UsageFields.malformed("usage total exceeds integer range");
+        }
+        return new TokenUsage(input, cached, written, output, 0);
     }
 
     /** With server-side fallback, a {@code fallback_message} iteration means another model ran. */
