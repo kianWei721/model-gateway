@@ -131,7 +131,7 @@
 
 ```bash
 export GATEWAY_MASTER_KEYS="v1:$(openssl rand -base64 32)"
-export GATEWAY_ADMIN_TOKEN="change-me"
+export GATEWAY_ADMIN_TOKEN="$(openssl rand -hex 32)"
 export GATEWAY_DB_URL="jdbc:mysql://localhost:3306/model_gateway?serverTimezone=UTC"
 export DASHSCOPE_API_KEY="sk-..."   # 可选：没有密钥的厂商，首次启动时从这里导入
 mvn spring-boot:run
@@ -140,7 +140,7 @@ mvn spring-boot:run
 签发一个调用方 key（明文只返回这一次）：
 
 ```bash
-curl -X POST localhost:8090/admin/client-keys -H "X-Admin-Token: change-me" -H "Content-Type: application/json" \
+curl -X POST localhost:8090/admin/client-keys -H "X-Admin-Token: $GATEWAY_ADMIN_TOKEN" -H "Content-Type: application/json" \
   -d '{"team":"finance","project":"vat-filing","routes":["standard","reasoning"],"allowOverseas":false,"rpm":60}'
 ```
 
