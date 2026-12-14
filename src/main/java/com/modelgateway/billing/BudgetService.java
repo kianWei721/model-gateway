@@ -18,16 +18,38 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Daily money budgets per team and currency, enforced by reservation.
  *
- * <p>Before an attempt the worst-case cost is reserved; afterwards the reservation is replaced by
+ * <p>Before an attempt the estimated cost is reserved; afterwards the reservation is replaced by
  * the actual cost. Checking spend only after the fact would let N concurrent requests overshoot
  * by N times the largest answer. The ledger is the source of truth: counters are rebuilt from it
- * on first use each day, so a restart neither forgets spend nor double counts it. Counters live
+ * on first use each day, including estimated exposure for unresolved attempts. Counters live
  * in this JVM, which assumes a single gateway instance; several instances would need a shared
  * counter (Redis) behind the same interface.
  */
 public final class BudgetService {
 
-    public record Reservation(String team, String currency, LocalDate date, BigDecimal amount) {}
+    /** A reservation belongs to exactly one service instance and can be settled only once. */
+    public static final class Reservation {
+        private final BudgetService owner;
+        private final String team;
+        private final String currency;
+        private final LocalDate date;
+        private final BigDecimal amount;
+        // Guarded by the account Balance monitor, along with the balance counters.
+        private BigDecimal settledCost;
+
+        private Reservation(BudgetService owner, String team, String currency, LocalDate date, BigDecimal amount) {
+            this.owner = owner;
+            this.team = team;
+            this.currency = currency;
+            this.date = date;
+            this.amount = amount;
+        }
+
+        public String team() { return team; }
+        public String currency() { return currency; }
+        public LocalDate date() { return date; }
+        public BigDecimal amount() { return amount; }
+    }
 
     private final Map<String, Map<String, BigDecimal>> limits;
     private final LedgerRepository ledger;
@@ -58,6 +80,7 @@ public final class BudgetService {
 
     /** Reserves {@code amount} or rejects the attempt. Teams without a configured limit are unlimited. */
     public Reservation reserve(String team, String currency, BigDecimal amount) {
+        requireNonNegative(amount);
         LocalDate date = today();
         Optional<BigDecimal> limit = limit(team, currency);
         Balance balance = balance(new Account(team, currency, date));
@@ -71,19 +94,33 @@ public final class BudgetService {
             }
             balance.reserved = balance.reserved.add(amount);
         }
-        return new Reservation(team, currency, date, amount);
+        return new Reservation(this, team, currency, date, amount);
     }
 
     /** Replaces the reservation with what the attempt actually cost (zero for clean failures). */
     public void settle(Reservation reservation, BigDecimal actualCost) {
+        if (reservation == null || reservation.owner != this) {
+            throw new IllegalArgumentException("reservation belongs to a different budget service");
+        }
+        requireNonNegative(actualCost);
         Account account = new Account(reservation.team(), reservation.currency(), reservation.date());
         Balance balance = balance(account);
         BigDecimal before;
         BigDecimal after;
         synchronized (balance) {
+            if (reservation.settledCost != null) {
+                if (reservation.settledCost.compareTo(actualCost) != 0) {
+                    throw new IllegalStateException("reservation already settled with a different cost");
+                }
+                return;
+            }
+            if (balance.reserved.compareTo(reservation.amount()) < 0) {
+                throw new IllegalStateException("reservation exceeds reserved balance");
+            }
             before = balance.spent;
-            balance.reserved = balance.reserved.subtract(reservation.amount()).max(BigDecimal.ZERO);
+            balance.reserved = balance.reserved.subtract(reservation.amount());
             balance.spent = balance.spent.add(actualCost);
+            reservation.settledCost = actualCost;
             after = balance.spent;
         }
         limit(account.team(), account.currency()).ifPresent(limit -> alertOnCrossing(account, limit, before, after));
@@ -122,6 +159,12 @@ public final class BudgetService {
     private Balance balance(Account account) {
         return balances.computeIfAbsent(
                 account, ignored -> new Balance(ledger.spent(account.team(), account.currency(), account.date())));
+    }
+
+    private static void requireNonNegative(BigDecimal amount) {
+        if (amount == null || amount.signum() < 0) {
+            throw new IllegalArgumentException("budget amount must be non-negative");
+        }
     }
 
     private Optional<BigDecimal> limit(String team, String currency) {

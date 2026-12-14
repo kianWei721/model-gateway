@@ -91,6 +91,32 @@ public class LedgerRepository {
         }
     }
 
+    /**
+     * Run only during exclusive single-instance startup, after the previous process has stopped.
+     * Do not change the estimate: an interrupted attempt may have been billed.
+     */
+    public int recoverPendingAttempts() {
+        return jdbcTemplate.update("""
+                UPDATE gw_call_attempt
+                SET outcome = 'UNKNOWN', failure_kind = 'RESTART_RECOVERY', cost_estimated = TRUE
+                WHERE outcome = 'PENDING'
+                """);
+    }
+
+    /** Read-only operator queue, ordered by durable row id for cursor pagination. */
+    public List<Map<String, Object>> unresolvedAttempts(long afterId, int limit) {
+        if (afterId < 0 || limit < 1 || limit > 200) {
+            throw new IllegalArgumentException("afterId must be non-negative and limit must be 1-200");
+        }
+        return jdbcTemplate.queryForList("""
+                SELECT id, request_id, attempt_no, correlation_id, team, project, provider, model,
+                       outcome, failure_kind, cost, cost_estimated, currency, usage_date, created_at
+                FROM gw_call_attempt
+                WHERE outcome IN ('PENDING', 'UNKNOWN') AND id > ?
+                ORDER BY id LIMIT ?
+                """, afterId, limit);
+    }
+
     /** Budget exposure: settled costs plus estimates for unknown and pending outcomes. */
     public BigDecimal spent(String team, String currency, LocalDate date) {
         BigDecimal spent =
