@@ -26,6 +26,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -96,8 +98,15 @@ public class GatewayConfiguration {
     }
 
     @Bean
-    LedgerRepository ledgerRepository(JdbcTemplate jdbcTemplate) {
-        return new LedgerRepository(jdbcTemplate);
+    LedgerRepository ledgerRepository(JdbcTemplate jdbcTemplate,
+            @Value("${gateway.recover-pending-on-startup:false}") boolean recoverPendingOnStartup) {
+        LedgerRepository ledger = new LedgerRepository(jdbcTemplate);
+        if (recoverPendingOnStartup) {
+            int recovered = ledger.recoverPendingAttempts();
+            LoggerFactory.getLogger(GatewayConfiguration.class).warn(
+                    "Exclusive startup recovery marked {} pending attempts UNKNOWN; estimates retained", recovered);
+        }
+        return ledger;
     }
 
     @Bean
