@@ -6,7 +6,7 @@ JDK 25 is required (virtual threads; `java.version=25`). The machine default JDK
 `JAVA_HOME` on every Maven call:
 
 ```powershell
-$env:JAVA_HOME="C:\Users\韦其能\.jdks\openjdk-25.0.2"; mvn -B test
+$env:JAVA_HOME="C:\path\to\jdk-25"; mvn -B test
 ```
 
 Run one class: `mvn -B test "-Dtest=GatewayFlowTest"` (quote the `-D` argument in PowerShell).
