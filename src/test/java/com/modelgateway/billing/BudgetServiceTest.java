@@ -86,6 +86,50 @@ class BudgetServiceTest {
     }
 
     @Test
+    void duplicateConcurrentSettlementMustNotConsumeAnotherReservation() throws Exception {
+        BudgetService budgets = budgets("1.00");
+        Reservation first = budgets.reserve("finance", "CNY", new BigDecimal("0.40"));
+        Reservation other = budgets.reserve("finance", "CNY", new BigDecimal("0.30"));
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<?>> results = new ArrayList<>();
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 64; i++) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    budgets.settle(first, new BigDecimal("0.20"));
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (Future<?> result : results) {
+                result.get();
+            }
+        }
+        assertEquals(0, new BigDecimal("0.20").compareTo((BigDecimal) budgets.snapshot("finance", "CNY").get("spent")));
+        assertEquals(0, new BigDecimal("0.30").compareTo((BigDecimal) budgets.snapshot("finance", "CNY").get("reserved")));
+        budgets.settle(first, new BigDecimal("0.200"));
+        assertThrows(IllegalStateException.class, () -> budgets.settle(first, new BigDecimal("0.21")));
+        budgets.settle(other, new BigDecimal("0.10"));
+        assertEquals(0, new BigDecimal("0.30").compareTo((BigDecimal) budgets.snapshot("finance", "CNY").get("spent")));
+        assertEquals(0, ((BigDecimal) budgets.snapshot("finance", "CNY").get("reserved")).signum());
+    }
+
+    @Test
+    void invalidAmountsAndForeignReservationsDoNotChangeBalances() {
+        BudgetService budgets = budgets("1.00");
+        assertThrows(IllegalArgumentException.class, () -> budgets.reserve("finance", "CNY", new BigDecimal("-1")));
+        Reservation reservation = budgets.reserve("finance", "CNY", new BigDecimal("0.40"));
+        assertThrows(IllegalArgumentException.class, () -> budgets.settle(reservation, new BigDecimal("-1")));
+        BudgetService other = budgets("1.00");
+        assertThrows(IllegalArgumentException.class, () -> other.settle(reservation, BigDecimal.ZERO));
+        assertEquals(0, new BigDecimal("0.40").compareTo((BigDecimal) budgets.snapshot("finance", "CNY").get("reserved")));
+        budgets.settle(reservation, BigDecimal.ZERO);
+        budgets.settle(reservation, BigDecimal.ZERO);
+        assertEquals(0, ((BigDecimal) budgets.snapshot("finance", "CNY").get("spent")).signum());
+        assertEquals(0, ((BigDecimal) budgets.snapshot("finance", "CNY").get("reserved")).signum());
+    }
+
+    @Test
     void thresholdAlertsShouldFireOncePerCrossing() {
         BudgetService budgets = budgets("1.00");
 
