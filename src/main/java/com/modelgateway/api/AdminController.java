@@ -139,6 +139,13 @@ public class AdminController {
         return ledger.attemptsByCorrelation(correlationId);
     }
 
+    @GetMapping("/unresolved-attempts")
+    public List<Map<String, Object>> unresolvedAttempts(
+            @RequestParam(defaultValue = "0") long afterId,
+            @RequestParam(defaultValue = "100") int limit) {
+        return ledger.unresolvedAttempts(afterId, limit);
+    }
+
     @GetMapping("/budgets/{team}")
     public Map<String, Object> budget(@PathVariable String team, @RequestParam(defaultValue = "CNY") String currency) {
         return budgets.snapshot(team, currency.toUpperCase());
