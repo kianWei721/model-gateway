@@ -1,5 +1,8 @@
 # Model Gateway
 
+![Model Gateway — Deterministic routing. Cost control. Auditable failover.](docs/branding/banner.svg)
+
+
 **A Java LLM gateway for deterministic routing, cost governance and auditable failover.**
 
 [English overview](README.en.md) | 中文
