@@ -20,6 +20,8 @@ gateway:
   attempt-timeout: 40s
   max-attempts: 3
   billing-zone: Asia/Shanghai
+  # Enable only after confirming all previous gateway processes have stopped.
+  recover-pending-on-startup: ${GATEWAY_RECOVER_PENDING_ON_STARTUP:false}
   admin-token: ${GATEWAY_ADMIN_TOKEN:}
   secrets:
     # version:base64(32 random bytes), comma separated; generate with: openssl rand -base64 32
