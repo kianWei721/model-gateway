@@ -15,6 +15,24 @@ A Java engineering demo of a unified LLM gateway, focused on deterministic routi
 
 ## Architecture
 
+```mermaid
+flowchart TD
+    Client["API client"] --> Auth["Authentication / RPM limit"]
+    Auth --> Route["Route and capability filters"]
+    Route --> Candidate["Candidate attempt"]
+    Candidate --> Guard["Circuit breaker / concurrency limit"]
+    Guard --> Reserve["Budget reservation"]
+    Reserve --> Provider["Provider adapter"]
+    Provider --> Ledger["Durable usage ledger"]
+    Ledger --> Settle["Budget settlement"]
+    Settle --> Decision{"Attempt outcome"}
+    Decision -->|Success| Response["Response"]
+    Decision -->|Eligible failover| Candidate
+    Decision -->|Billing unknown or terminal error| Stop["Stop; report failure"]
+```
+
+Logical request path; some rejection and skipped-candidate paths are omitted for readability. See the full Chinese README for the exact failure and accounting rules.
+
 ```text
 Client -> Authentication / RPM -> Route planner
        -> Budget reservation -> Provider adapter
