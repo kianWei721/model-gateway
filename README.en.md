@@ -56,6 +56,10 @@ mvn test
 
 The existing README documents 59 tests using mock upstreams and H2 in MySQL mode. This documentation change does not rerun or independently certify those tests.
 
+## Durable attempt ledger
+
+Before dispatch, an estimated-cost `PENDING` row is committed. The `(request_id, attempt_no)` uniqueness constraint and a conditional update prevent a second terminal write. A settlement write failure stops failover with `BILLING_OUTCOME_UNKNOWN`; do not automatically retry. Pending estimates remain budget exposure on restart. A pending row may represent an active attempt or a crash; operator reconciliation and safe release are not implemented. This is single-instance accounting, not exactly-once vendor execution.
+
 ## Known limitations
 
 Billing dates are assigned when each attempt reserves its budget, even when completion crosses midnight. Vendor HTTP error bodies are not forwarded; malformed required usage counts are handled as unknown outcomes. Reservation costs remain estimates, not strict upper bounds.

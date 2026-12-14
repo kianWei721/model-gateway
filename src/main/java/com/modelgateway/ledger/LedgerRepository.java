@@ -66,7 +66,32 @@ public class LedgerRepository {
                 Timestamp.from(record.createdAt()));
     }
 
-    /** Spend that counts against a budget: settled costs plus estimates for unknown outcomes. */
+    /**
+     * Finalize an existing durable intent. A second completion cannot overwrite the first.
+     * The gateway deliberately retains its reservation if this write cannot be confirmed.
+     */
+    public void completeAttempt(AttemptRecord record) {
+        if (record.outcome() == AttemptRecord.Outcome.PENDING) {
+            throw new IllegalArgumentException("completion requires a terminal outcome");
+        }
+        int changed = jdbcTemplate.update(
+                """
+                UPDATE gw_call_attempt
+                SET outcome = ?, failure_kind = ?, http_status = ?, served_model = ?, model_check = ?,
+                    input_tokens = ?, cached_input_tokens = ?, cache_write_tokens = ?, output_tokens = ?,
+                    reasoning_tokens = ?, cost = ?, cost_estimated = ?, latency_ms = ?
+                WHERE request_id = ? AND attempt_no = ? AND outcome = 'PENDING'
+                """,
+                record.outcome().name(), record.failureKind(), record.httpStatus(), record.servedModel(),
+                record.modelCheck(), record.usage().inputTokens(), record.usage().cachedInputTokens(),
+                record.usage().cacheWriteTokens(), record.usage().outputTokens(), record.usage().reasoningTokens(),
+                record.cost(), record.costEstimated(), record.latencyMs(), record.requestId(), record.attemptNo());
+        if (changed != 1) {
+            throw new IllegalStateException("attempt is missing or already finalized");
+        }
+    }
+
+    /** Budget exposure: settled costs plus estimates for unknown and pending outcomes. */
     public BigDecimal spent(String team, String currency, LocalDate date) {
         BigDecimal spent =
                 jdbcTemplate.queryForObject(
@@ -92,6 +117,7 @@ public class LedgerRepository {
                           SUM(CASE WHEN outcome = 'SUCCESS' THEN 1 ELSE 0 END) AS succeeded,
                           SUM(CASE WHEN outcome = 'FAILED' THEN 1 ELSE 0 END) AS failed,
                           SUM(CASE WHEN outcome = 'UNKNOWN' THEN 1 ELSE 0 END) AS unknown_outcome,
+                          SUM(CASE WHEN outcome = 'PENDING' THEN 1 ELSE 0 END) AS pending_outcome,
                           SUM(input_tokens + cached_input_tokens + cache_write_tokens) AS prompt_tokens,
                           SUM(output_tokens) AS output_tokens,
                           SUM(cost) AS cost
@@ -117,9 +143,9 @@ public class LedgerRepository {
                 SELECT model,
                        SUM(CASE WHEN outcome = 'SUCCESS' THEN input_tokens + cached_input_tokens + cache_write_tokens ELSE 0 END) AS prompt_tokens,
                        SUM(CASE WHEN outcome = 'SUCCESS' THEN output_tokens ELSE 0 END) AS output_tokens,
-                       SUM(CASE WHEN outcome = 'UNKNOWN' THEN 1 ELSE 0 END) AS unknown_attempts
+                       SUM(CASE WHEN outcome IN ('UNKNOWN', 'PENDING') THEN 1 ELSE 0 END) AS unknown_attempts
                 FROM gw_call_attempt
-                WHERE provider = ? AND usage_date = ? AND outcome IN ('SUCCESS', 'UNKNOWN')
+                WHERE provider = ? AND usage_date = ? AND outcome IN ('SUCCESS', 'UNKNOWN', 'PENDING')
                 GROUP BY model
                 """,
                 rs -> {

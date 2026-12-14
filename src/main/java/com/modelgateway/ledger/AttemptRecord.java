@@ -37,6 +37,8 @@ public record AttemptRecord(
         Instant createdAt) {
 
     public enum Outcome {
+        /** Durable intent: the attempt may or may not have reached the upstream. */
+        PENDING,
         SUCCESS,
         FAILED,
         /** The upstream may have processed and billed the call; cost is an estimate. */
