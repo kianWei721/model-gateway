@@ -54,7 +54,7 @@ Run the test suite with JDK 25:
 mvn test
 ```
 
-The existing README documents 59 tests using mock upstreams and H2 in MySQL mode. This documentation change does not rerun or independently certify those tests.
+The default regression suite uses mock upstreams and H2 in MySQL mode. See CI for actual test counts and results.
 
 ## Durable attempt ledger
 
@@ -65,7 +65,7 @@ Before dispatch, an estimated-cost `PENDING` row is committed. The `(request_id,
 Billing dates are assigned when each attempt reserves its budget, even when completion crosses midnight. Vendor HTTP error bodies are not forwarded; malformed required usage counts are handled as unknown outcomes. Reservation costs remain estimates, not strict upper bounds.
 
 - Single-JVM budget, rate limit and circuit-breaker state; not a multi-instance production gateway.
-- Real MySQL and overseas proxy paths remain unverified; live-provider testing is limited.
+- Full MySQL end-to-end and overseas proxy paths remain unverified; live-provider testing is limited. A separate real MySQL ledger suite is provided; see CI for its result.
 - Streaming is not supported; the Anthropic adapter is limited to text conversations.
 - Most configured prices are placeholders; verify provider pricing before deployment.
 - Administrative authentication uses a static token; production deployments require stronger controls.
@@ -80,3 +80,14 @@ Use the authenticated read-only endpoint `GET /admin/unresolved-attempts?afterId
 Startup recovery is disabled by default. **Only after every previous gateway process has stopped and no other instance accesses the ledger**, start with `GATEWAY_RECOVER_PENDING_ON_STARTUP=true`. This marks remaining PENDING rows UNKNOWN with RESTART_RECOVERY, preserving estimated cost and billing date. Disable the option after recovery. Never enable it during rolling upgrades or overlapping instances. No upstream requests are replayed and no charges are automatically waived.
 
 Within one process, identical settlement retries for the same reservation are no-ops; conflicting amounts and foreign reservations are rejected. This is not distributed idempotency. Manual evidence-backed cost adjustments remain unimplemented.
+
+
+### Real MySQL integration tests
+
+With JDK 25, Maven and Docker running, execute:
+
+```bash
+mvn -B -ntp clean test -Dgateway.mysql.it=true -Dtest=MySqlLedgerTest
+```
+
+Testcontainers creates an isolated MySQL 8.4 database. The suite exercises V2-to-V3 upgrade with existing data, decimal precision, uniqueness, competing terminal writes, rollback, and recovery. The regular H2 suite does not require Docker. The dedicated CI job opts in explicitly; container startup failure fails the job. No production database or vendor secrets are used.
