@@ -71,3 +71,12 @@ Billing dates are assigned when each attempt reserves its budget, even when comp
 - Administrative authentication uses a static token; production deployments require stronger controls.
 
 See [full design rationale and limitations](README.md) and the [recorded provider smoke test](docs/smoke-test-2026-10-22.md).
+
+
+### Unresolved attempts and settlement recovery
+
+Use the authenticated read-only endpoint `GET /admin/unresolved-attempts?afterId=0&limit=100`, passing the last row ID as the next cursor. PENDING and UNKNOWN rows retain their estimated exposure.
+
+Startup recovery is disabled by default. **Only after every previous gateway process has stopped and no other instance accesses the ledger**, start with `GATEWAY_RECOVER_PENDING_ON_STARTUP=true`. This marks remaining PENDING rows UNKNOWN with RESTART_RECOVERY, preserving estimated cost and billing date. Disable the option after recovery. Never enable it during rolling upgrades or overlapping instances. No upstream requests are replayed and no charges are automatically waived.
+
+Within one process, identical settlement retries for the same reservation are no-ops; conflicting amounts and foreign reservations are rejected. This is not distributed idempotency. Manual evidence-backed cost adjustments remain unimplemented.
