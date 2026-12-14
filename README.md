@@ -1,4 +1,10 @@
-# model-gateway
+# Model Gateway
+
+**A Java LLM gateway for deterministic routing, cost governance and auditable failover.**
+
+[English overview](README.en.md) | 中文
+
+> **Project maturity:** engineering demo; single-instance deployment. Streaming, real MySQL validation and most live-provider integrations are not yet verified. See the known limitations below.
 
 统一大模型调用网关。所有业务方只走一个 OpenAI 兼容入口；网关负责把请求路由到境内外多家模型，处理失败切换，计量用量和成本，控制预算，托管厂商密钥，并核对实际调用的是不是付了钱的那个模型。
 
