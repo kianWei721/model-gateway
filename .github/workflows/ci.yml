@@ -44,3 +44,11 @@ jobs:
           cache: maven
       - name: Run real MySQL integration tests
         run: mvn -B -ntp clean test -Dgateway.mysql.it=true -Dtest=MySqlLedgerTest
+      - name: Confirm MySQL tests actually ran
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          report = ET.parse('target/surefire-reports/TEST-com.modelgateway.ledger.MySqlLedgerTest.xml').getroot()
+          assert int(report.attrib['tests']) >= 4, 'Expected real MySQL tests'
+          assert all(int(report.attrib.get(key, '0')) == 0 for key in ('skipped', 'errors', 'failures')), report.attrib
+          PY
